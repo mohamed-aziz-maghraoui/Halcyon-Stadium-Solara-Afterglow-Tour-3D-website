@@ -199,10 +199,14 @@ app.get('/api/payments/verify/:orderId', async (req, res) => {
     if (payment.status !== 'completed') {
       return res.status(202).json({ status: 'pending', message: 'Payment has not been confirmed yet.' });
     }
+    const paidAmount = Number(payment.amount);
+    const reachedAmount = Number(payment.reachedAmount);
     if (
       payment.token !== 'TND' ||
-      Number(payment.amount) !== order.expectedAmount ||
-      Number(payment.reachedAmount) < order.expectedAmount
+      !Number.isFinite(paidAmount) ||
+      paidAmount !== order.expectedAmount ||
+      !Number.isFinite(reachedAmount) ||
+      reachedAmount < order.expectedAmount
     ) {
       return res.status(409).json({ error: 'The payment amount or currency does not match this booking.' });
     }
