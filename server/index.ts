@@ -221,7 +221,7 @@ app.get('/api/payments/verify/:orderId', async (req, res) => {
 });
 
 async function start() {
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.argv.includes('--dev')) {
     const vite = await createViteServer({
       configFile: path.resolve(root, 'vite.config.ts'),
       root,
