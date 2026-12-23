@@ -1,0 +1,6 @@
+{
+  "name": "Halcyon Stadium — Solara Afterglow Tour",
+  "description": "Interactive 3D concert stadium seat picker with aerial bowl view, first-person seat views, clay render exports, and a VIP skybox upgrade experience.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
