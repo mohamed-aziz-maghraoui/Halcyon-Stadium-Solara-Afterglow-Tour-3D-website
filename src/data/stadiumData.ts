@@ -505,5 +505,9 @@ export function getAdjacentSeat(
 }
 
 export function formatGBP(amount: number): string {
-  return `£${amount.toLocaleString('en-GB')}`;
+  return new Intl.NumberFormat('en-TN', {
+    style: 'currency',
+    currency: 'TND',
+    maximumFractionDigits: 3,
+  }).format(amount);
 }

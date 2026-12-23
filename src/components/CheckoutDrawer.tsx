@@ -7,14 +7,13 @@ import {
   calculateBookingTotals,
   formatGBP,
 } from '../data/stadiumData';
-import type { BookingRecord, StadiumSeat, StadiumSection } from '../types/stadium';
+import type { StadiumSeat, StadiumSection } from '../types/stadium';
 
 interface CheckoutDrawerProps {
   open: boolean;
   section: StadiumSection | null;
   seats: StadiumSeat[];
   onClose: () => void;
-  onComplete: (record: BookingRecord) => void;
 }
 
 export function CheckoutDrawer({
@@ -22,15 +21,17 @@ export function CheckoutDrawer({
   section,
   seats,
   onClose,
-  onComplete,
 }: CheckoutDrawerProps) {
   const [holderName, setHolderName] = useState('');
   const [holderEmail, setHolderEmail] = useState('');
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  const [paymentError, setPaymentError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (open) {
       setErrors({});
+      setPaymentError('');
     }
   }, [open]);
 
@@ -39,9 +40,9 @@ export function CheckoutDrawer({
   const band = PRICE_BAND_MAP[section.priceBand];
   const totals = calculateBookingTotals(section.price, seats.length);
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!section) return;
+    if (!section || isSubmitting) return;
 
     const nextErrors: { name?: string; email?: string } = {};
     const trimmedName = holderName.trim();
@@ -59,26 +60,28 @@ export function CheckoutDrawer({
       return;
     }
 
-    const refCode = `HLC-${Math.floor(100000 + Math.random() * 899999)}`;
-    onComplete({
-      reference: refCode,
-      holderName: trimmedName,
-      holderEmail: trimmedEmail,
-      sectionNumber: section.number,
-      sectionLabel: section.label,
-      priceBandLabel: band.label,
-      pricePerSeat: section.price,
-      seats: seats.map((s) => ({
-        id: s.id,
-        row: s.row,
-        seatNumber: s.seatNumber,
-      })),
-      subtotal: totals.subtotal,
-      bookingFee: totals.bookingFee,
-      total: totals.total,
-      vipUpgraded: true,
-      purchasedAt: new Date().toISOString(),
-    });
+    setIsSubmitting(true);
+    setPaymentError('');
+    try {
+      const response = await fetch('/api/payments/initiate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          holderName: trimmedName,
+          holderEmail: trimmedEmail,
+          sectionNumber: section.number,
+          seatIds: seats.map((seat) => seat.id),
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || typeof payload.payUrl !== 'string') {
+        throw new Error(payload.error || 'Unable to start checkout. Please try again.');
+      }
+      window.location.assign(payload.payUrl);
+    } catch (error) {
+      setPaymentError(error instanceof Error ? error.message : 'Payment could not be started.');
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -92,8 +95,9 @@ export function CheckoutDrawer({
         <button
           type="button"
           onClick={onClose}
+          disabled={isSubmitting}
           aria-label="Close checkout"
-          className="absolute top-4 right-4 p-1.5 rounded-lg text-stone-400 hover:text-stone-100 hover:bg-white/[0.06] transition-colors"
+          className="absolute top-4 right-4 p-1.5 rounded-lg text-stone-400 hover:text-stone-100 hover:bg-white/[0.06] transition-colors disabled:opacity-40"
         >
           <X className="w-4 h-4" />
         </button>
@@ -146,12 +150,13 @@ export function CheckoutDrawer({
               id="holder-name"
               type="text"
               value={holderName}
+              disabled={isSubmitting}
               onChange={(e) => {
                 setHolderName(e.target.value);
                 if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
               }}
               placeholder="Alex Mercer"
-              className="w-full rounded-lg border border-white/14 bg-[#080a10] px-3.5 py-2.5 text-sm text-stone-100 placeholder:text-stone-600 focus:border-amber-300 focus:outline-none"
+              className="w-full rounded-lg border border-white/14 bg-[#080a10] px-3.5 py-2.5 text-sm text-stone-100 placeholder:text-stone-600 focus:border-amber-300 focus:outline-none disabled:opacity-50"
             />
             {errors.name && (
               <p className="text-[11px] text-rose-400 mt-1">{errors.name}</p>
@@ -169,35 +174,41 @@ export function CheckoutDrawer({
               id="holder-email"
               type="email"
               value={holderEmail}
+              disabled={isSubmitting}
               onChange={(e) => {
                 setHolderEmail(e.target.value);
                 if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
               }}
               placeholder="alex@example.com"
-              className="w-full rounded-lg border border-white/14 bg-[#080a10] px-3.5 py-2.5 text-sm text-stone-100 placeholder:text-stone-600 focus:border-amber-300 focus:outline-none"
+              className="w-full rounded-lg border border-white/14 bg-[#080a10] px-3.5 py-2.5 text-sm text-stone-100 placeholder:text-stone-600 focus:border-amber-300 focus:outline-none disabled:opacity-50"
             />
             {errors.email && (
               <p className="text-[11px] text-rose-400 mt-1">{errors.email}</p>
             )}
           </div>
 
-          <p className="text-[11px] text-amber-200/85 mt-1">
-            Demo checkout — no real payment is taken. Completing unlocks a surprise VIP Skybox pass flip.
+          <p className="text-[11px] text-stone-400 mt-1">
+            Secure payment powered by Konnect. Tunisian bank cards, e-DINAR and supported wallets are available at checkout. Your ticket is confirmed only after payment verification.
           </p>
+          {paymentError && (
+            <p role="alert" className="text-[11px] text-rose-400">{paymentError}</p>
+          )}
 
           <div className="flex items-center justify-end gap-2 mt-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs text-stone-300 hover:text-stone-100 transition-colors"
+              disabled={isSubmitting}
+              className="px-4 py-2 text-xs text-stone-300 hover:text-stone-100 transition-colors disabled:opacity-40"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 text-xs font-semibold rounded-lg bg-[#e8c67e] text-stone-950 hover:bg-[#f2d699] transition-colors"
+              disabled={isSubmitting}
+              className="px-5 py-2.5 text-xs font-semibold rounded-lg bg-[#e8c67e] text-stone-950 hover:bg-[#f2d699] transition-colors disabled:opacity-60"
             >
-              Confirm purchase · {formatGBP(totals.total)}
+              {isSubmitting ? 'Connecting to Konnect…' : `Pay ${formatGBP(totals.total)}`}
             </button>
           </div>
         </form>

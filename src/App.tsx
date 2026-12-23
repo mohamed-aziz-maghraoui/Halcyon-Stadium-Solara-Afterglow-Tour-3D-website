@@ -101,6 +101,8 @@ export default function App() {
   const [isExportingAll, setIsExportingAll] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [webglLost, setWebglLost] = useState(false);
+  const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
+  const paymentReturnHandled = useRef(false);
 
   const selectedSection = useMemo(
     () => (selectedSectionId ? sections.find((s) => s.id === selectedSectionId) ?? null : null),
@@ -349,6 +351,59 @@ export default function App() {
     setVipPassOpen(true);
   };
 
+  // Verify every payment return on the server before issuing a ticket or VIP pass.
+  useEffect(() => {
+    if (paymentReturnHandled.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const paymentState = params.get('payment');
+    const orderId = params.get('order_id');
+    if (!paymentState) return;
+    paymentReturnHandled.current = true;
+    window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+
+    if (paymentState === 'cancelled') {
+      setPaymentNotice('Payment was cancelled. Your seats have not been booked.');
+      return;
+    }
+    if (paymentState !== 'success' || !orderId) {
+      setPaymentNotice('We could not identify this payment session. Please contact the venue if you were charged.');
+      return;
+    }
+
+    let active = true;
+    const verifyPayment = async () => {
+      try {
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const response = await fetch(`/api/payments/verify/${encodeURIComponent(orderId)}`);
+          const payload = await response.json().catch(() => ({}));
+          if (response.ok && payload.status === 'paid' && payload.booking) {
+            if (active) {
+              setPaymentNotice(null);
+              handleCompleteBooking(payload.booking as BookingRecord);
+            }
+            return;
+          }
+          if (response.status !== 202) {
+            throw new Error(payload.error || 'Payment verification failed.');
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 2000));
+        }
+        throw new Error('Payment is still being confirmed. Refresh this page in a moment; do not pay again.');
+      } catch (error) {
+        if (active) {
+          setPaymentNotice(error instanceof Error ? error.message : 'We could not verify your payment.');
+        }
+      }
+    };
+
+    void verifyPayment();
+    return () => {
+      active = false;
+    };
+    // This callback is intentionally captured once for the payment-return flow.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleResetReservations = () => {
     setSavedBookings([]);
     setBooking(null);
@@ -381,6 +436,15 @@ export default function App() {
         data-testid="stadium-canvas-container"
         className="absolute inset-0 w-full h-full"
       />
+
+      {paymentNotice && (
+        <div role="status" className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[min(560px,calc(100vw-24px))] rounded-xl border border-amber-200/20 bg-[#11131b]/95 px-4 py-3 text-sm text-stone-200 shadow-2xl">
+          <div className="flex items-start justify-between gap-3">
+            <p>{paymentNotice}</p>
+            <button type="button" onClick={() => setPaymentNotice(null)} className="text-stone-400 hover:text-white" aria-label="Dismiss payment message">×</button>
+          </div>
+        </div>
+      )}
 
       {/* WebGL fallback message if context is lost */}
       {webglLost && (
@@ -495,7 +559,6 @@ export default function App() {
         section={selectedSection}
         seats={selectedSeats}
         onClose={() => setCheckoutOpen(false)}
-        onComplete={handleCompleteBooking}
       />
 
       {/* VIP Ticket Flip Reveal */}
