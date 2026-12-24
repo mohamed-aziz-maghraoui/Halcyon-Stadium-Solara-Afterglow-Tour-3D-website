@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { VENUE_CONFIG } from '../config/venueConfig';
 import {
   PRICE_BAND_MAP,
   SHOW_TITLE,
@@ -125,7 +126,7 @@ export function CheckoutDrawer({
             <span className="font-mono tabular-nums">{formatGBP(totals.subtotal)}</span>
           </div>
           <div className="flex items-center justify-between text-stone-400 mt-1">
-            <span>Venue fee (8%)</span>
+            <span>{VENUE_CONFIG.bookingFeeLabel}</span>
             <span className="font-mono tabular-nums">{formatGBP(totals.bookingFee)}</span>
           </div>
           <div className="flex items-center justify-between text-stone-100 font-medium mt-2.5 pt-2.5 border-t border-white/10">
@@ -182,7 +183,7 @@ export function CheckoutDrawer({
           </div>
 
           <p className="text-[11px] text-amber-200/85 mt-1">
-            Demo checkout — no real payment is taken. Completing unlocks a surprise VIP Skybox pass flip.
+            {VENUE_CONFIG.checkoutDemoNotice}
           </p>
 
           <div className="flex items-center justify-end gap-2 mt-2">

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, RotateCw, Sparkles, X } from 'lucide-react';
+import { VENUE_CONFIG } from '../config/venueConfig';
 import { SHOW_TITLE, VENUE_NAME, formatGBP } from '../data/stadiumData';
 import type { BookingRecord } from '../types/stadium';
 
@@ -139,7 +140,7 @@ export function VipTicketFlip({
                   Private Suite
                 </span>
                 <p className="font-serif text-2xl text-amber-100 mt-0.5">
-                  Glass Skybox · South Tier
+                  {VENUE_CONFIG.vipSuiteLabel}
                 </p>
               </div>
               <div className="text-right">
@@ -154,7 +155,7 @@ export function VipTicketFlip({
 
             <div className="flex items-center justify-between text-[11px] text-amber-200/80">
               <span>{SHOW_TITLE} · Stage Panorama</span>
-              <span className="font-mono">SUITE 01</span>
+              <span className="font-mono">{VENUE_CONFIG.vipSuiteCode}</span>
             </div>
           </div>
         </div>

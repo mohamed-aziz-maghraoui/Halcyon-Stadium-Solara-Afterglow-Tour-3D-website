@@ -1,0 +1,191 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Publicly scoped profile record for an authenticated Halcyon Stadium guest.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth user ID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name shown in the account menu."
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional Google profile photo URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly owner-only PII record storing a user's email address.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth user ID matching the parent user document."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified email address from Google Sign-In."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when private info was last updated."
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "A user-owned Halcyon Stadium seat reservation and VIP Skybox pass record.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the guest who owns this booking."
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^HLC-[0-9]{6}$",
+          "description": "Human-readable booking confirmation reference."
+        },
+        "holderName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Full name on the ticket."
+        },
+        "holderEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Contact email address on the ticket."
+        },
+        "sectionNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8,
+          "pattern": "^[0-9]{1,4}$",
+          "description": "Stadium section number (e.g. 106)."
+        },
+        "sectionLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Readable tier and bowl description."
+        },
+        "priceBandLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Price band label."
+        },
+        "pricePerSeat": {
+          "type": "number",
+          "description": "Unit ticket price in GBP."
+        },
+        "seats": {
+          "type": "array",
+          "description": "Bounded list of 1 to 4 reserved seats."
+        },
+        "subtotal": {
+          "type": "number",
+          "description": "Subtotal in GBP before venue fee."
+        },
+        "bookingFee": {
+          "type": "number",
+          "description": "Venue booking fee in GBP."
+        },
+        "total": {
+          "type": "number",
+          "description": "Total amount in GBP."
+        },
+        "vipUpgraded": {
+          "type": "boolean",
+          "description": "Whether the booking unlocked the complimentary Glass VIP Skybox pass."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed", "cancelled"],
+          "description": "Booking lifecycle status."
+        },
+        "purchasedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp shown on the pass."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the booking was stored."
+        }
+      },
+      "required": [
+        "ownerId",
+        "reference",
+        "holderName",
+        "holderEmail",
+        "sectionNumber",
+        "sectionLabel",
+        "priceBandLabel",
+        "pricePerSeat",
+        "seats",
+        "subtotal",
+        "bookingFee",
+        "total",
+        "vipUpgraded",
+        "status",
+        "purchasedAt",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user's profile document keyed by Firebase UID."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Split private PII document holding the user's verified email address."
+    },
+    "/users/{userId}/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "User-owned seat bookings and VIP Skybox passes."
+    }
+  }
+}

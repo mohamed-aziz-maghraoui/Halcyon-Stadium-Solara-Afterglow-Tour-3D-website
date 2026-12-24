@@ -1,3 +1,4 @@
+import { VENUE_CONFIG } from '../config/venueConfig';
 import type {
   CameraTarget,
   PriceBand,
@@ -7,8 +8,8 @@ import type {
   TierId,
 } from '../types/stadium';
 
-export const SHOW_TITLE = 'Solara · Afterglow Tour';
-export const VENUE_NAME = 'Halcyon Stadium';
+export const SHOW_TITLE = VENUE_CONFIG.showTitle;
+export const VENUE_NAME = VENUE_CONFIG.venueName;
 
 /**
  * Core oval stadium dimensions (in meters).
@@ -49,48 +50,7 @@ export const STADIUM_DIMS = {
   vipSkyboxLookAt: [0, 9.5, -30] as [number, number, number],
 };
 
-export const PRICE_BANDS: PriceBand[] = [
-  {
-    id: 'lower-side',
-    label: 'Lower side',
-    price: 249,
-    color: '#f43f5e',
-    clayColor: '#d94862',
-    shortDesc: 'Prime lower bowl sightline',
-  },
-  {
-    id: 'lower-end',
-    label: 'Lower end',
-    price: 149,
-    color: '#f59e0b',
-    clayColor: '#e09b2d',
-    shortDesc: 'Facing the main stage',
-  },
-  {
-    id: 'upper-side',
-    label: 'Upper side',
-    price: 99,
-    color: '#22d3ee',
-    clayColor: '#36b5cc',
-    shortDesc: 'Elevated panoramic side',
-  },
-  {
-    id: 'upper-end',
-    label: 'Upper end',
-    price: 59,
-    color: '#818cf8',
-    clayColor: '#757fd6',
-    shortDesc: 'High full-bowl panorama',
-  },
-  {
-    id: 'partial-view',
-    label: 'Partial view',
-    price: 45,
-    color: '#34d399',
-    clayColor: '#42b88f',
-    shortDesc: 'Side-stage angled sightline',
-  },
-];
+export const PRICE_BANDS: PriceBand[] = VENUE_CONFIG.priceBands;
 
 export const PRICE_BAND_MAP: Record<PriceBandId, PriceBand> = PRICE_BANDS.reduce(
   (acc, band) => {
@@ -344,7 +304,8 @@ export function findBestAdjacentPair(section: StadiumSection): StadiumSeat[] {
 export function calculateBookingTotals(pricePerSeat: number, quantity: number) {
   const safeQty = Math.max(0, Math.floor(quantity));
   const subtotal = pricePerSeat * safeQty;
-  const bookingFee = safeQty > 0 ? Math.round(subtotal * 0.08) : 0;
+  const bookingFee =
+    safeQty > 0 ? Math.round(subtotal * VENUE_CONFIG.bookingFeeRate) : 0;
   return {
     subtotal,
     bookingFee,
@@ -504,6 +465,10 @@ export function getAdjacentSeat(
   return section.seats[(idx + delta + section.seats.length) % section.seats.length] ?? null;
 }
 
+export function formatCurrency(amount: number): string {
+  return `${VENUE_CONFIG.currencySymbol}${amount.toLocaleString(VENUE_CONFIG.currencyLocale)}`;
+}
+
 export function formatGBP(amount: number): string {
-  return `£${amount.toLocaleString('en-GB')}`;
+  return formatCurrency(amount);
 }

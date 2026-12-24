@@ -1,0 +1,235 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerified() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Entity Validation Blueprints (No existing() or diff() inside!) ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookingSeatMap(seat) {
+      return seat is map
+        && seat.keys().hasAll(['id', 'row', 'seatNumber'])
+        && seat.keys().hasOnly(['id', 'row', 'seatNumber'])
+        && seat.id is string
+        && seat.id.size() >= 3
+        && seat.id.size() <= 40
+        && seat.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && seat.row is number
+        && seat.row >= 1
+        && seat.row <= 25
+        && seat.seatNumber is number
+        && seat.seatNumber >= 1
+        && seat.seatNumber <= 30;
+    }
+
+    function isValidBooking(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'reference',
+          'holderName',
+          'holderEmail',
+          'sectionNumber',
+          'sectionLabel',
+          'priceBandLabel',
+          'pricePerSeat',
+          'seats',
+          'subtotal',
+          'bookingFee',
+          'total',
+          'vipUpgraded',
+          'status',
+          'purchasedAt',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'reference',
+          'holderName',
+          'holderEmail',
+          'sectionNumber',
+          'sectionLabel',
+          'priceBandLabel',
+          'pricePerSeat',
+          'seats',
+          'subtotal',
+          'bookingFee',
+          'total',
+          'vipUpgraded',
+          'status',
+          'purchasedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.reference is string
+        && data.reference.size() >= 6
+        && data.reference.size() <= 32
+        && data.reference.matches('^HLC-[0-9]{6}$')
+        && data.holderName is string
+        && data.holderName.size() >= 2
+        && data.holderName.size() <= 120
+        && data.holderEmail is string
+        && data.holderEmail.size() >= 3
+        && data.holderEmail.size() <= 254
+        && data.sectionNumber is string
+        && data.sectionNumber.size() >= 1
+        && data.sectionNumber.size() <= 8
+        && data.sectionNumber.matches('^[0-9]{1,4}$')
+        && data.sectionLabel is string
+        && data.sectionLabel.size() >= 2
+        && data.sectionLabel.size() <= 80
+        && data.priceBandLabel is string
+        && data.priceBandLabel.size() >= 2
+        && data.priceBandLabel.size() <= 40
+        && data.pricePerSeat is number
+        && data.pricePerSeat >= 1
+        && data.pricePerSeat <= 5000
+        && data.seats is list
+        && data.seats.size() >= 1
+        && data.seats.size() <= 4
+        && isValidBookingSeatMap(data.seats[0])
+        && (data.seats.size() < 2 || isValidBookingSeatMap(data.seats[1]))
+        && (data.seats.size() < 3 || isValidBookingSeatMap(data.seats[2]))
+        && (data.seats.size() < 4 || isValidBookingSeatMap(data.seats[3]))
+        && data.subtotal is number
+        && data.subtotal >= 0
+        && data.subtotal <= 20000
+        && data.bookingFee is number
+        && data.bookingFee >= 0
+        && data.bookingFee <= 5000
+        && data.total is number
+        && data.total >= 0
+        && data.total <= 25000
+        && data.vipUpgraded is bool
+        && data.status in ['confirmed', 'cancelled']
+        && data.purchasedAt is string
+        && data.purchasedAt.size() >= 10
+        && data.purchasedAt.size() <= 40
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+
+      allow delete: if false;
+
+      // --- Split PII Subcollection: /users/{userId}/private/{docId} ---
+      match /private/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if false;
+
+        allow create: if isOwner(userId)
+          && isValidId(docId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().updatedAt == request.time;
+
+        allow update: if isOwner(userId)
+          && isValidId(docId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // --- Bookings Subcollection: /users/{userId}/bookings/{bookingId} ---
+      match /bookings/{bookingId} {
+        allow get: if isOwner(userId) && isValidId(bookingId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(bookingId)
+          && bookingId == incoming().reference
+          && isValidBooking(incoming(), userId)
+          && incoming().status == 'confirmed'
+          && incoming().createdAt == request.time;
+
+        allow update: if isOwner(userId)
+          && isValidId(bookingId)
+          && isValidBooking(incoming(), userId)
+          && existing().status == 'confirmed'
+          && incoming().ownerId == existing().ownerId
+          && incoming().reference == existing().reference
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(bookingId);
+      }
+    }
+  }
+}

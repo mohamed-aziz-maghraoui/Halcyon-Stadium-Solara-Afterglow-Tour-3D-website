@@ -1,10 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { BottomDock } from './components/BottomDock';
 import { CheckoutDrawer } from './components/CheckoutDrawer';
 import { PriceKey } from './components/PriceKey';
 import { SectionTooltip } from './components/SectionTooltip';
+import { StudioDrawer } from './components/StudioDrawer';
 import { TopBar } from './components/TopBar';
 import { VipTicketFlip } from './components/VipTicketFlip';
+import { VENUE_CONFIG } from './config/venueConfig';
+import { auth, googleProvider } from './firebase';
+import {
+  deleteUserBookings,
+  loadUserBookings,
+  saveUserBooking,
+  syncUserProfile,
+} from './services/bookingsService';
 import {
   LOWER_BOWL_CAMERA,
   OVERVIEW_CAMERA,
@@ -98,6 +108,11 @@ export default function App() {
     return list.length > 0 ? list[list.length - 1] : null;
   });
   const [vipPassOpen, setVipPassOpen] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [isExportingAll, setIsExportingAll] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [webglLost, setWebglLost] = useState(false);
@@ -113,14 +128,77 @@ export default function App() {
     return latest ? { ...hoveredInfo, section: latest } : hoveredInfo;
   }, [hoveredInfo, sections]);
 
-  // Persist user bookings locally across reloads
+  // Persist guest bookings locally when signed out
   useEffect(() => {
+    if (!authReady || user) return;
     try {
       window.localStorage.setItem(BOOKINGS_STORAGE_KEY, JSON.stringify(savedBookings));
     } catch {
       // Ignore storage quota errors
     }
-  }, [savedBookings]);
+  }, [savedBookings, authReady, user]);
+
+  // Subscribe to Firebase Auth state & sync cloud bookings on sign-in
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (!nextUser) {
+        const local = loadSavedBookings();
+        setSavedBookings(local);
+        setBooking(local.length > 0 ? local[local.length - 1] : null);
+        return;
+      }
+
+      void (async () => {
+        try {
+          await syncUserProfile(nextUser);
+          const cloud = await loadUserBookings(nextUser.uid);
+          setSavedBookings(cloud);
+          setBooking(cloud.length > 0 ? cloud[cloud.length - 1] : null);
+        } catch {
+          setNotice('Signed in, but cloud bookings could not be loaded.');
+        }
+      })();
+    });
+    return unsubscribe;
+  }, []);
+
+  const showNotice = (msg: string) => {
+    setNotice(msg);
+    window.setTimeout(() => {
+      setNotice((curr) => (curr === msg ? null : curr));
+    }, 4500);
+  };
+
+  const handleSignIn = async () => {
+    setAuthLoading(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error) {
+      const code =
+        error && typeof error === 'object' && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        showNotice('Google sign-in could not be completed. Allow popups and try again.');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthLoading(true);
+    try {
+      await signOut(auth);
+      setNotice(null);
+    } catch {
+      showNotice('Could not sign out right now.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
 
   // Stable refs for scene callbacks so Three.js scene mounts exactly once
   const selectedSectionRef = useRef<StadiumSection | null>(null);
@@ -156,7 +234,7 @@ export default function App() {
       let next: StadiumSeat[];
       if (exists) {
         next = prev.filter((s) => s.id !== seat.id);
-      } else if (prev.length >= 4) {
+      } else if (prev.length >= Math.max(1, Math.min(4, VENUE_CONFIG.maxSeatsPerBooking))) {
         next = [...prev.slice(1), seat];
       } else {
         next = [...prev, seat];
@@ -287,7 +365,12 @@ export default function App() {
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT')
+      ) {
         return;
       }
       if (e.key === 'p' || e.key === 'P') {
@@ -319,6 +402,8 @@ export default function App() {
           setCheckoutOpen(false);
         } else if (vipPassOpen) {
           setVipPassOpen(false);
+        } else if (studioOpen) {
+          setStudioOpen(false);
         } else if (step !== 'overview') {
           handleResetOverview();
         }
@@ -347,15 +432,28 @@ export default function App() {
     sceneRef.current?.setSelectedSeatIds([]);
     setCheckoutOpen(false);
     setVipPassOpen(true);
+
+    if (user) {
+      void saveUserBooking(user.uid, record).catch(() => {
+        showNotice('Reservation confirmed locally, but cloud sync failed.');
+      });
+    }
   };
 
   const handleResetReservations = () => {
+    const refsToDelete = savedBookings.map((b) => b.reference);
     setSavedBookings([]);
     setBooking(null);
     setSelectedSeats([]);
     setFocusedSeat(null);
     sceneRef.current?.setSelectedSeatIds([]);
     sceneRef.current?.setBookedSeatIds([]);
+
+    if (user && refsToDelete.length > 0) {
+      void deleteUserBookings(user.uid, refsToDelete).catch(() => {
+        showNotice('Could not clear saved reservations in the cloud.');
+      });
+    }
   };
 
   const handleFlyToSkybox = () => {
@@ -406,6 +504,10 @@ export default function App() {
         step={step}
         mode={mode}
         hasSelectedSection={Boolean(selectedSection)}
+        showStudioButton={VENUE_CONFIG.enableStudioDrawer}
+        studioOpen={VENUE_CONFIG.enableStudioDrawer && studioOpen}
+        user={user}
+        authLoading={authLoading}
         onModeChange={setMode}
         onStepNavigate={(target) => {
           if (target === 'overview') {
@@ -425,7 +527,20 @@ export default function App() {
         }}
         onResetView={handleResetOverview}
         onSaveShot={handleSaveCurrentPng}
+        onToggleStudio={() => setStudioOpen((open) => !open)}
+        onSignIn={() => void handleSignIn()}
+        onSignOut={() => void handleSignOut()}
       />
+
+      {/* Transient Auth/Sync Notice */}
+      {notice && (
+        <div
+          role="status"
+          className="fixed top-[76px] right-6 z-30 max-w-xs rounded-xl border border-amber-300/30 bg-[#0c0f18] px-4 py-2.5 text-xs text-amber-100 shadow-xl"
+        >
+          {notice}
+        </div>
+      )}
 
       {/* Price Band Legend (desktop persistent + mobile collapsible) */}
       <PriceKey
@@ -443,51 +558,53 @@ export default function App() {
       <SectionTooltip info={liveHoveredInfo} mode={mode} />
 
       {/* Unified Collapsible Bottom Dock */}
-      <BottomDock
-        step={step}
-        mode={mode}
-        collapsed={dockCollapsed}
-        onToggleCollapsed={() => setDockCollapsed((c) => !c)}
-        sections={sections}
-        selectedSection={selectedSection}
-        selectedSeats={selectedSeats}
-        focusedSeat={focusedSeat}
-        booking={booking}
-        isExportingAll={isExportingAll}
-        exportStatus={exportStatus}
-        onQuickJumpOverview={handleResetOverview}
-        onQuickJumpSection={handleQuickJumpSection}
-        onQuickJumpLower={() => sceneRef.current?.setCameraTarget(LOWER_BOWL_CAMERA)}
-        onQuickJumpUpper={() => sceneRef.current?.setCameraTarget(UPPER_BOWL_CAMERA)}
-        onQuickJumpVip={handleJumpVip}
-        onPrevSection={() => handleStepSection(-1)}
-        onNextSection={() => handleStepSection(1)}
-        onToggleSeat={handleToggleSeat}
-        onClearSelection={handleClearSelection}
-        onPickPair={() => {
-          if (!selectedSection) return;
-          const pair = findBestAdjacentPair(selectedSection);
-          setSelectedSeats(pair);
-          setFocusedSeat(pair[0] ?? null);
-          sceneRef.current?.setSelectedSeatIds(pair.map((s) => s.id));
-        }}
-        onViewFromSeat={(seat) => {
-          setFocusedSeat(seat);
-          setStep('seat');
-          sceneRef.current?.setCameraTarget(getSeatViewCamera(seat));
-        }}
-        onPrevSeat={() => handleStepSeat(-1)}
-        onNextSeat={() => handleStepSeat(1)}
-        onBackToSection={() => {
-          if (!selectedSection) return;
-          setStep('section');
-          sceneRef.current?.setCameraTarget(getSectionFocusCamera(selectedSection));
-        }}
-        onOpenCheckout={() => setCheckoutOpen(true)}
-        onShowPass={() => setVipPassOpen(true)}
-        onExportAllClay={handleExportAllClayShots}
-        onNewBooking={handleNewBooking}
-      />
+      {!studioOpen && (
+        <BottomDock
+          step={step}
+          mode={mode}
+          collapsed={dockCollapsed}
+          onToggleCollapsed={() => setDockCollapsed((c) => !c)}
+          sections={sections}
+          selectedSection={selectedSection}
+          selectedSeats={selectedSeats}
+          focusedSeat={focusedSeat}
+          booking={booking}
+          isExportingAll={isExportingAll}
+          exportStatus={exportStatus}
+          onQuickJumpOverview={handleResetOverview}
+          onQuickJumpSection={handleQuickJumpSection}
+          onQuickJumpLower={() => sceneRef.current?.setCameraTarget(LOWER_BOWL_CAMERA)}
+          onQuickJumpUpper={() => sceneRef.current?.setCameraTarget(UPPER_BOWL_CAMERA)}
+          onQuickJumpVip={handleJumpVip}
+          onPrevSection={() => handleStepSection(-1)}
+          onNextSection={() => handleStepSection(1)}
+          onToggleSeat={handleToggleSeat}
+          onClearSelection={handleClearSelection}
+          onPickPair={() => {
+            if (!selectedSection) return;
+            const pair = findBestAdjacentPair(selectedSection);
+            setSelectedSeats(pair);
+            setFocusedSeat(pair[0] ?? null);
+            sceneRef.current?.setSelectedSeatIds(pair.map((s) => s.id));
+          }}
+          onViewFromSeat={(seat) => {
+            setFocusedSeat(seat);
+            setStep('seat');
+            sceneRef.current?.setCameraTarget(getSeatViewCamera(seat));
+          }}
+          onPrevSeat={() => handleStepSeat(-1)}
+          onNextSeat={() => handleStepSeat(1)}
+          onBackToSection={() => {
+            if (!selectedSection) return;
+            setStep('section');
+            sceneRef.current?.setCameraTarget(getSectionFocusCamera(selectedSection));
+          }}
+          onOpenCheckout={() => setCheckoutOpen(true)}
+          onShowPass={() => setVipPassOpen(true)}
+          onExportAllClay={handleExportAllClayShots}
+          onNewBooking={handleNewBooking}
+        />
+      )}
 
       {/* Checkout Modal */}
       <CheckoutDrawer
@@ -505,6 +622,11 @@ export default function App() {
         onClose={() => setVipPassOpen(false)}
         onFlyToSkybox={handleFlyToSkybox}
       />
+
+      {/* Studio Drawer: Docs & Live Search */}
+      {VENUE_CONFIG.enableStudioDrawer && (
+        <StudioDrawer open={studioOpen} onClose={() => setStudioOpen(false)} />
+      )}
     </main>
   );
 }
